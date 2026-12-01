@@ -4,6 +4,7 @@
 
 local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
@@ -32,7 +33,7 @@ local function stroke(parent, color, transparency)
 end
 
 local function gradient(parent, a, b)
-    create("UIGradient", {Color = ColorSequence.new(a, b), Rotation = 90}, parent)
+    return create("UIGradient", {Color = ColorSequence.new(a, b), Rotation = 90}, parent)
 end
 
 local white = Color3.fromRGB(244, 246, 251)
@@ -156,11 +157,26 @@ local status = create("TextLabel", {
 
 local buy = create("TextButton", {
     Position = UDim2.fromOffset(20, 370), Size = UDim2.fromOffset(460, 48),
-    BackgroundColor3 = Color3.fromRGB(34, 197, 94), Text = "Beli Item", TextColor3 = white,
-    Font = Enum.Font.GothamBold, TextSize = 16,
+    BackgroundColor3 = Color3.fromRGB(90, 96, 110), Text = "Beli Item", TextColor3 = white,
+    Font = Enum.Font.GothamBold, TextSize = 16, AutoButtonColor = false,
 }, panel)
 corner(buy, 12)
-gradient(buy, Color3.fromRGB(34, 197, 94), Color3.fromRGB(21, 128, 61))
+local buyGradient = gradient(buy, Color3.fromRGB(90, 96, 110), Color3.fromRGB(70, 75, 88))
+
+local function updateBuyButton(canBuy)
+    if canBuy then
+        buy.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
+        buy.Text = "Beli Item"
+        buy.AutoButtonColor = true
+        buyGradient.Color = ColorSequence.new(Color3.fromRGB(34, 197, 94), Color3.fromRGB(21, 128, 61))
+    else
+        buy.BackgroundColor3 = Color3.fromRGB(90, 96, 110)
+        buy.Text = "Beli Item (Tidak Tersedia)"
+        buy.AutoButtonColor = false
+        buyGradient.Color = ColorSequence.new(Color3.fromRGB(90, 96, 110), Color3.fromRGB(70, 75, 88))
+    end
+end
+updateBuyButton(false)
 create("TextLabel", {
     Position = UDim2.fromOffset(20, 426), Size = UDim2.fromOffset(460, 20),
     BackgroundTransparency = 1, Text = "Pembelian diproses melalui Roblox", TextColor3 = muted,
@@ -187,10 +203,13 @@ open.Activated:Connect(function() overlay.Visible = true end)
 close.Activated:Connect(function() overlay.Visible = false end)
 
 local selectedId = nil
+local isForSale = false
 local requestNumber = 0
 input:GetPropertyChangedSignal("Text"):Connect(function()
     requestNumber += 1
     selectedId = nil
+    isForSale = false
+    updateBuyButton(false)
     image.Image = ""
     placeholder.Visible = true
     itemName.Text = "Belum ada item"
@@ -201,6 +220,8 @@ local function findItem()
     requestNumber += 1
     local currentRequest = requestNumber
     selectedId = nil
+    isForSale = false
+    updateBuyButton(false)
     image.Image = ""
     placeholder.Visible = true
     local digits = input.Text:match("^%s*(%d+)%s*$")
@@ -225,10 +246,24 @@ local function findItem()
     itemName.Text = info.Name or "Item avatar"
     image.Image = "rbxthumb://type=Asset&id=" .. tostring(id) .. "&w=150&h=150"
     placeholder.Visible = false
+    -- PromptPurchase hanya bisa dibuka untuk item yang sedang dijual.
+    -- Item Off-Sale (IsForSale = false) pasti gagal kalau tetap diprompt,
+    -- makanya tombol Beli dimatikan dan user diberi tahu langsung.
+    isForSale = info.IsForSale == true
+    if not isForSale then
+        updateBuyButton(false)
+        status.Text = "Item ini Off-Sale / tidak dijual, jadi tidak bisa dibeli.\nCoba ID item lain yang masih dijual."
+        return
+    end
+    updateBuyButton(true)
     if info.PriceInRobux ~= nil then
-        status.Text = "Harga: " .. tostring(info.PriceInRobux) .. " Robux\nHarga final ada di prompt Roblox."
+        if info.PriceInRobux == 0 then
+            status.Text = "Gratis! Klik Beli Item untuk mengambilnya."
+        else
+            status.Text = "Harga: " .. tostring(info.PriceInRobux) .. " Robux\nHarga final ada di prompt Roblox."
+        end
     else
-        status.Text = "Harga tidak tersedia. Cek prompt Roblox."
+        status.Text = "Item dijual, klik Beli Item.\nHarga final ada di prompt Roblox."
     end
 end
 search.Activated:Connect(findItem)
@@ -239,11 +274,22 @@ buy.Activated:Connect(function()
         status.Text = "Cari item terlebih dahulu."
         return
     end
+    if not isForSale then
+        status.Text = "Item ini Off-Sale / tidak dijual, tidak bisa dibeli.\nCoba ID item lain yang masih dijual."
+        return
+    end
     local ok, err = pcall(function()
         MarketplaceService:PromptPurchase(player, selectedId)
     end)
     if not ok then
-        status.Text = "Gagal membuka pembelian."
+        -- Tampilkan alasan aslinya biar gampang debug, jangan cuma "Gagal..."
+        local reason = tostring(err)
+        if RunService:IsStudio() then
+            reason ..= "\nDi Studio hanya bisa test purchase item yang dijual."
+        end
+        status.Text = "Gagal membuka pembelian: " .. reason
         warn("Prompt pembelian gagal:", err)
+    else
+        status.Text = "Prompt pembelian dibuka, selesaikan di jendela Roblox."
     end
 end)
