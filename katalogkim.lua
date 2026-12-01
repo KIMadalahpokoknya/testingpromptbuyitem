@@ -269,7 +269,9 @@ end
 search.Activated:Connect(findItem)
 input.FocusLost:Connect(function(enterPressed) if enterPressed then findItem() end end)
 
-buy.Activated:Connect(function()
+local isPrompting = false
+local function promptBuy()
+    if isPrompting then return end
     if not selectedId then
         status.Text = "Cari item terlebih dahulu."
         return
@@ -278,18 +280,29 @@ buy.Activated:Connect(function()
         status.Text = "Item ini Off-Sale / tidak dijual, tidak bisa dibeli.\nCoba ID item lain yang masih dijual."
         return
     end
-    local ok, err = pcall(function()
-        MarketplaceService:PromptPurchase(player, selectedId)
-    end)
-    if not ok then
-        -- Tampilkan alasan aslinya biar gampang debug, jangan cuma "Gagal..."
-        local reason = tostring(err)
-        if RunService:IsStudio() then
-            reason ..= "\nDi Studio hanya bisa test purchase item yang dijual."
+    isPrompting = true
+    local idToBuy = selectedId
+    -- PromptPurchase adalah fungsi Unsafe: memanggilnya langsung dari thread
+    -- handler klik bisa gagal dengan error
+    -- "The current thread cannot call this function (blocked)".
+    -- task.defer memindahkan panggilan ke thread baru yang bersih,
+    -- jadi prompt pembelian bisa dibuka.
+    task.defer(function()
+        local ok, err = pcall(function()
+            MarketplaceService:PromptPurchase(player, idToBuy)
+        end)
+        isPrompting = false
+        if not ok then
+            -- Tampilkan alasan aslinya biar gampang debug, jangan cuma "Gagal..."
+            local reason = tostring(err)
+            if RunService:IsStudio() then
+                reason ..= "\nDi Studio hanya bisa test purchase item yang dijual."
+            end
+            status.Text = "Gagal membuka pembelian: " .. reason
+            warn("Prompt pembelian gagal:", err)
+        else
+            status.Text = "Prompt pembelian dibuka, selesaikan di jendela Roblox."
         end
-        status.Text = "Gagal membuka pembelian: " .. reason
-        warn("Prompt pembelian gagal:", err)
-    else
-        status.Text = "Prompt pembelian dibuka, selesaikan di jendela Roblox."
-    end
-end)
+    end)
+end
+buy.Activated:Connect(promptBuy)
